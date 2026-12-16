@@ -49,6 +49,7 @@ details summary{cursor:pointer;font-weight:800;min-height:32px}
 <body>
 <main>
 <h1>SpiztriZ · test de connexion</h1>
+<p style="margin:-6px 0 0;color:#FFE9A0;font-size:13px;font-weight:700">Version 2</p>
 
 <section class="card">
   <div class="st"><span id="sNet">Réseau…</span><span id="sOff">Mode avion : préparation…</span></div>
@@ -12534,7 +12535,7 @@ function slim(sdp){return sdp.split('\r\n').filter(l=>l&&!/^a=(extmap|rtcp|ssrc|
 /* connexion directe */
 function newPC(){
   pc=new RTCPeerConnection({iceServers:[]});
-  pc.onicecandidate=e=>{if(e.candidate){const c=e.candidate.candidate;log('candidat',(c.match(/ typ (\w+)/)||[])[1]||'?',/\.local/.test(c)?'(mdns)':'',(c.split(' ')[2]||''))}};
+  pc.onicecandidate=e=>{if(!e.candidate){log('fin de recherche :',pc.localDescription&&(pc.localDescription.sdp.match(/a=candidate/g)||[]).length,'candidat(s) à moi')}if(e.candidate){const c=e.candidate.candidate;log('candidat',(c.match(/ typ (\w+)/)||[])[1]||'?',/\.local/.test(c)?'(mdns)':'',(c.split(' ')[2]||''))}};
   pc.onconnectionstatechange=()=>{log('connexion',pc.connectionState);if(pc.connectionState==='failed'){$('waitP').textContent='La connexion a échoué. Les deux téléphones sont-ils sur le même Wi-Fi ou point d\'accès ?';show('wait')}};
   pc.oniceconnectionstatechange=()=>log('ice',pc.iceConnectionState);
   pc.ondatachannel=e=>wire(e.channel);
@@ -12558,14 +12559,16 @@ async function showCode(code,title,text,nextLabel){
   for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect((k+4)*px,(r+4)*px,px,px);
   $('qrBox').replaceChildren(c);$('bNext').hidden=!nextLabel;$('bNext').textContent=nextLabel||'';show('show');log('code',code.length,'caractères, QR',n+'x'+n)}
 
-async function host(){role='host';save();newPC();wire(pc.createDataChannel('jeu'));
-  await pc.setLocalDescription(await pc.createOffer());await gathered();
+async function warm(){if(stream)return;try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});log('caméra active pour la connexion')}catch(e){log('caméra refusée',e.name)}}
+function remoteInfo(sdp){const c=sdp.split('\r\n').filter(l=>l.startsWith('a=candidate'));log('candidats reçus',c.length,c.map(l=>(l.match(/ typ (\w+)/)||[])[1]+(/\.local/.test(l)?'(mdns)':'')).join(' '))}
+async function host(){role='host';save();show('wait');$('waitP').textContent='Préparation du code…';await warm();newPC();wire(pc.createDataChannel('jeu'));
+  await pc.setLocalDescription(await pc.createOffer());await gathered();stopScan();
   showCode(await pack({t:'o',s:slim(pc.localDescription.sdp)}),'Montre ce code à l\'autre joueur','Il le scanne avec « Rejoindre ». Ensuite, scanne sa réponse.','Scanner sa réponse')}
 function join(){role='guest';save();newPC();startScan('Scanne le code de la partie')}
 async function gotCode(txt){let o;try{o=await unpack(txt)}catch(e){$('scanMsg').textContent='Ce code n\'est pas lisible. Réessaie.';log('erreur',e.message);return false}
-  if(role==='guest'&&o.t==='o'){stopScan();show('wait');await pc.setRemoteDescription({type:'offer',sdp:o.s});await pc.setLocalDescription(await pc.createAnswer());await gathered();
+  if(role==='guest'&&o.t==='o'){scanning=false;show('wait');remoteInfo(o.s);await pc.setRemoteDescription({type:'offer',sdp:o.s});await pc.setLocalDescription(await pc.createAnswer());await gathered();stopScan();
     showCode(await pack({t:'a',s:slim(pc.localDescription.sdp)}),'Montre ce code au créateur','Il le scanne pour terminer la connexion. Attends ici.',null);return true}
-  if(role==='host'&&o.t==='a'){stopScan();show('wait');await pc.setRemoteDescription({type:'answer',sdp:o.s});return true}
+  if(role==='host'&&o.t==='a'){stopScan();show('wait');remoteInfo(o.s);await pc.setRemoteDescription({type:'answer',sdp:o.s});return true}
   $('scanMsg').textContent=role==='host'?'C\'est un code de partie. Scanne la réponse de l\'autre joueur.':'C\'est un code de réponse. Scanne le code de la partie.';return false}
 
 /* caméra et lecture du QR */
